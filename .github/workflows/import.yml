@@ -22,7 +22,12 @@ jobs:
     timeout-minutes: 180
     steps:
       - uses: actions/checkout@v5
+      # Pinned: flyctl 0.5.24 broke `fly ssh` with ssh-scoped tokens ("token not
+      # authorized for wireguard access", superfly/flyctl#5753). Unpin once a
+      # fixed release is out.
       - uses: superfly/flyctl-actions/setup-flyctl@master
+        with:
+          version: 0.5.23
       # Public repo: the script never prints importer output. Do not add `set -x`
       # or echo any of these values.
       - name: Import transactions
