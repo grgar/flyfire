@@ -61,12 +61,15 @@ EOF
 # secret for the importer UI's OAuth login; with it and an access token both
 # set, the importer refuses to run and exits 0. Each run downloads days that are
 # already imported, and by default every duplicate is an error that fails it.
+# Download errors are left out of its output, so an unavailable bank is looked for in the job file it saves, and reported without naming the bank.
 read -r -d '' IMPORT <<'EOF'
 umask 077
 export FIREFLY_III_URL="${FIREFLY_FLYCAST_URL:-http://localhost:8080}" FIREFLY_III_ACCESS_TOKEN="$1"
 export FIREFLY_III_CLIENT_ID= IGNORE_DUPLICATE_ERRORS=true IMPORT_DIR_ALLOWLIST="$d"
 cd /var/www/importer && su -m -s /bin/sh www-data -c 'exec php artisan importer:import "$F"' </dev/null
-echo "REMOTE_EXIT=$?"
+rc=$?
+find storage/import-jobs -type f -newer "$F" -exec grep -l 'is not operational' {} + | grep -q . && echo BANK_UNAVAILABLE
+echo "REMOTE_EXIT=$rc"
 EOF
 
 # Arguments: transaction group IDs. su -m keeps root's HOME, where www-data
@@ -224,7 +227,11 @@ import_feed() {
     # The importer overwrites 74 with 1 whenever there were errors, so an
     # expired consent normally arrives as 1.
     74) fail "feed $feed: GoCardless consent has expired. Re-authorise the connection, then re-run." ;;
-    1)  fail "feed $feed: importer failed (exit 1). An expired GoCardless consent also ends up here, so if this connection is nearly 90 days old, renew it." ;;
+    1)  if grep -q BANK_UNAVAILABLE "$log"; then
+          fail "feed $feed: GoCardless says the bank is unavailable, so the import failed. Re-run later."
+        else
+          fail "feed $feed: importer failed (exit 1). An expired GoCardless consent also ends up here, so if this connection is nearly 90 days old, renew it."
+        fi ;;
     64) fail "feed $feed: importer could not connect to Firefly (exit 64)" ;;
     "") if [ "$started" = 1 ]; then
           fail "feed $feed: the importer started but never reported an exit status (flyctl exit $fly_rc). The connection dropped or it timed out; the import may still have completed, so check Firefly before re-running."
